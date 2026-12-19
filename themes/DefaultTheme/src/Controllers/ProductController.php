@@ -24,7 +24,7 @@ class ProductController extends Controller
     public function index(Request $request)
     {
         $now = now();
-        $effectivePriceSql = 'CASE WHEN prices.discount > 0 AND (prices.discount_expire_at IS NULL OR prices.discount_expire_at > ?) THEN prices.discount_price ELSE prices.regular_price END';
+        $effectivePriceSql = Price::effectiveDirectRawSql();
 
         $query = Product::detectLang()
             ->published()
@@ -84,7 +84,7 @@ class ProductController extends Controller
             })
             ->selectRaw(
                 "MIN({$effectivePriceSql}) AS min_price, MAX({$effectivePriceSql}) AS max_price",
-                [$now, $now]
+                array_merge(Price::directPriceBindings($now), Price::directPriceBindings($now))
             )
             ->first();
 
@@ -118,7 +118,7 @@ class ProductController extends Controller
             $query->whereHas('prices', function ($priceQuery) use ($effectivePriceSql, $now, $minPrice) {
                 $priceQuery
                     ->where('stock', '>', 0)
-                    ->whereRaw("({$effectivePriceSql}) >= ?", [$now, $minPrice]);
+                    ->whereRaw("({$effectivePriceSql}) >= ?", array_merge(Price::directPriceBindings($now), [$minPrice]));
             });
         }
 
@@ -126,7 +126,7 @@ class ProductController extends Controller
             $query->whereHas('prices', function ($priceQuery) use ($effectivePriceSql, $now, $maxPrice) {
                 $priceQuery
                     ->where('stock', '>', 0)
-                    ->whereRaw("({$effectivePriceSql}) <= ?", [$now, $maxPrice]);
+                    ->whereRaw("({$effectivePriceSql}) <= ?", array_merge(Price::directPriceBindings($now), [$maxPrice]));
             });
         }
 

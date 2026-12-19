@@ -187,6 +187,9 @@
                         </div>
                     @endif
                 </section>
+                @if ($isEdit && $formProduct)
+                    @include('back.products.partials.direct-discount-editor', ['directDiscountProduct' => $formProduct])
+                @endif
             </div>
         </aside>
 

@@ -123,7 +123,7 @@ class Product extends Model implements Sitemapable {
     public function lowestPrice() {
         return $this->hasOne(Price::class)
             ->where('stock', '>', 0)
-            ->orderByRaw('if((discount_expire_at is null or date(discount_expire_at) > "' . now()->format('Y-m-d H:i:s') . '"), discount_price, regular_price)');
+            ->orderByRaw(Price::effectiveDirectRawSql(), Price::directPriceBindings());
     }
 
     public function getPrices() {
@@ -143,12 +143,7 @@ class Product extends Model implements Sitemapable {
             return $query->orderBy('regular_price');
         }
 
-        return $query->orderByRaw(
-            'if((discount_expire_at is null '
-            . 'or date(discount_expire_at) > "'
-            . now()->format('Y-m-d H:i:s')
-            . '"), discount_price, regular_price)'
-        );
+        return $query->orderByRaw(Price::effectiveDirectRawSql(), Price::directPriceBindings());
     }
     public function carts() {
         return $this->belongsToMany(Cart::class);

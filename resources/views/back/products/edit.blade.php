@@ -2,6 +2,17 @@
 
 @push('styles')
     <link rel="stylesheet" href="{{ asset('back/assets/css/pages/products-modern.css') }}?v=1">
+    <style>
+        /* Both columns follow the document scroll; no independent sidebar scroll. */
+        #product-edit-form .apf-sidebar-column,
+        #product-edit-form .apf-sticky-sidebar {
+            position: static !important; top: auto !important; bottom: auto !important;
+            height: auto !important; max-height: none !important; overflow: visible !important;
+            align-self: flex-start;
+        }
+        #ariya-direct-discount-editor .form-group { margin-bottom: .85rem; }
+        #ariya-direct-discount-editor .ariya-dd-preview { padding: .8rem; background: #f7f8fb; border: 1px solid #e8ebf2; border-radius: 6px; }
+    </style>
 @endpush
 
 @section('content')
@@ -24,8 +35,14 @@
             <div id="main-card" class="content-body">
                 {{-- ARIYA_BULK_DISCOUNT_PRODUCT_PANEL_V1 --}}
                 @include('back.bulk-discounts.product-panel', ['bulkProduct' => $product])
-                {{-- ARIYA_DIRECT_DISCOUNT_EDIT_V1: separate from product-edit-form --}}
-                @include('back.products.partials.direct-discount-editor', ['directDiscountProduct' => $product])
+                {{-- Controls in the sidebar explicitly belong to this independent form. --}}
+                @can('products.update')
+                    @if($product->isPhysical())
+                        <form id="ariya-price-discount-form" method="post" action="{{ route('admin.products.direct-discount.update', ['product' => $product->id]) }}" data-all-action="{{ route('admin.products.direct-discount.apply-all', ['product' => $product->id]) }}" autocomplete="off">
+                            @csrf
+                        </form>
+                    @endif
+                @endcan
                 <form class="form" id="product-edit-form" action="{{ route('admin.products.update', ['product' => $product->id]) }}" data-redirect="{{ route('admin.products.index') }}" method="post">
                     @csrf
                     @method('put')

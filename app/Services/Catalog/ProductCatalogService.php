@@ -14,7 +14,7 @@ class ProductCatalogService
     {
         $now = now();
 
-        $effectivePriceSql = 'CASE WHEN prices.discount > 0 AND (prices.discount_expire_at IS NULL OR prices.discount_expire_at > ?) THEN prices.discount_price ELSE prices.regular_price END';
+        $effectivePriceSql = Price::effectiveDirectRawSql();
 
         $priceScopeQuery = clone $query;
         $priceScopeQuery->select('products.id')->reorder();
@@ -24,7 +24,7 @@ class ProductCatalogService
             ->whereIn('product_id', $priceScopeQuery)
             ->selectRaw(
                 "MIN({$effectivePriceSql}) AS min_price, MAX({$effectivePriceSql}) AS max_price",
-                [$now, $now]
+                array_merge(Price::directPriceBindings($now), Price::directPriceBindings($now))
             )
             ->first();
 
@@ -167,7 +167,7 @@ class ProductCatalogService
                         ->where('stock', '>', 0)
                         ->whereRaw(
                             "({$effectivePriceSql}) >= ?",
-                            [$now, $minPrice]
+                            array_merge(Price::directPriceBindings($now), [$minPrice])
                         );
                 }
             );
@@ -185,7 +185,7 @@ class ProductCatalogService
                         ->where('stock', '>', 0)
                         ->whereRaw(
                             "({$effectivePriceSql}) <= ?",
-                            [$now, $maxPrice]
+                            array_merge(Price::directPriceBindings($now), [$maxPrice])
                         );
                 }
             );

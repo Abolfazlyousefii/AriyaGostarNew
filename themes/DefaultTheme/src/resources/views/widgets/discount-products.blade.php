@@ -32,15 +32,7 @@
         ->published()
         ->available()
         ->whereHas('prices', function ($price) {
-            $price->where('stock', '>', 0)
-                ->where('discount', '>', 0)
-                ->where('regular_price', '>', 0)
-                ->whereNotNull('discount_price')
-                ->whereColumn('discount_price', '<', 'regular_price')
-                ->where(function ($date) {
-                    $date->whereNull('discount_expire_at')
-                        ->orWhere('discount_expire_at', '>', now());
-                });
+            $price->where('stock', '>', 0)->activeDirectDiscount();
         })
         ->with(['lowestPrice', 'category:id,title,slug,type'])
         ->select($ariyaCardColumns)
@@ -138,17 +130,15 @@
         }
         $ariyaLegacyIds = $ariyaLegacyActive->pluck('id')->unique()->all();
         if ($ariyaLegacyIds) {
-            $ariyaLegacyMax = \App\Models\Price::query()
+            $ariyaTimedPrices = \App\Models\Price::query()
                 ->whereIn('product_id', $ariyaLegacyIds)
-                ->where('stock', '>', 0)
-                ->where('discount', '>', 0)
-                ->where('regular_price', '>', 0)
-                ->whereNotNull('discount_price')
-                ->whereColumn('discount_price', '<', 'regular_price')
-                ->where('discount_expire_at', '>', now())
-                ->max('discount_expire_at');
-            if ($ariyaLegacyMax) {
-                $ariyaEndCandidates[] = \Carbon\Carbon::parse($ariyaLegacyMax)->getTimestamp() * 1000;
+                ->where('stock', '>', 0)->activeDirectDiscount();
+            $ariyaLegacyMax = (clone $ariyaTimedPrices)->whereNull('site_discount_mode')
+                ->where('discount_expire_at', '>', now())->max('discount_expire_at');
+            $ariyaScheduledMax = (clone $ariyaTimedPrices)->whereNotNull('site_discount_mode')
+                ->max('site_discount_ends_at');
+            foreach ([$ariyaLegacyMax, $ariyaScheduledMax] as $ariyaEnd) {
+                if ($ariyaEnd) $ariyaEndCandidates[] = \Carbon\Carbon::parse($ariyaEnd)->getTimestamp() * 1000;
             }
         }
         $timer = $ariyaEndCandidates ? max($ariyaEndCandidates) : null;

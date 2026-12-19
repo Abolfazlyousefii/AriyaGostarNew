@@ -21,7 +21,7 @@ class PriceResource extends JsonResource
             'price'          => $this->salePrice(),
             'regular_price'  => $this->regularPrice(),
             'sale_price'     => $this->salePrice(),
-            'discount'       => $this->discount,
+            'discount'       => $this->discount(),
             'discount_price' => $this->discountPrice(),
             'stock'          => $this->stock,
             'cart_max'       => $this->cart_max ? min($this->cart_max, $this->stock) : $this->stock,

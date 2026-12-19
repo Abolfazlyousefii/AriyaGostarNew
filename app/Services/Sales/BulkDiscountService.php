@@ -106,18 +106,9 @@ class BulkDiscountService
         $regular = max(0.0, (float) $price->regularPrice());
         if ($regular <= 0) { return null; }
 
-        // A cheaper active per-variant manual discount must remain untouched.
-        $manual = $regular;
-        // ARIYA_DIRECT_DISCOUNT_EFFECTIVE_V1: direct fixed discounts must
-        // survive even when legacy percent is zero. Do not call salePrice()
-        // here; that would recurse into this very bulk-price calculation.
-        $directFixed = $price->activeDirectFixedPrice();
-        if ($directFixed !== null) {
-            $manual = min($regular, $directFixed);
-        } elseif ((int) $price->discount > 0
-            && (!$price->discount_expire_at || $price->discount_expire_at->gt(now()))) {
-            $manual = min($regular, max(0.0, (float) $price->toRoundPrice($price->discount_price)));
-        }
+        // A cheaper active standalone rule must survive; never call salePrice here (recursion).
+        $standalone = $price->activeStandaloneDiscountPrice();
+        $manual = $standalone === null ? $regular : min($regular, max(0.0, $standalone));
 
         if ($type === 'percent' && $value >= 1 && $value <= 99) {
             $raw = max(0, (float) $price->regular_price) * (100 - $value) / 100;

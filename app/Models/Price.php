@@ -16,6 +16,8 @@ class Price extends Model {
     protected $casts = [
         'stock_sync_enabled' => 'boolean',
         'stock_synced_at'    => 'datetime',
+        'site_discount_starts_at' => 'datetime',
+        'site_discount_ends_at' => 'datetime',
     ];
 
     protected static function booted() {
@@ -204,6 +206,10 @@ class Price extends Model {
     // Return null for inactive/invalid direct discounts, so regular prices
     // and old percent discounts remain backward-compatible.
     public function activeDirectFixedPrice(): ?float {
+        if ($this->site_discount_mode !== null) {
+            return in_array($this->site_discount_mode, ['fixed_amount','fixed_final'], true)
+                ? $this->activeScheduledDirectPrice() : null;
+        }
         $mode = (string) ($this->direct_discount_mode ?? '');
         if (!in_array($mode, ['fixed_amount', 'fixed_final'], true)) {
             return null;
@@ -228,8 +234,52 @@ class Price extends Model {
     }
 
     private function legacyPercentDiscountActive(): bool {
-        return (int) $this->discount > 0
+        return $this->site_discount_mode === null && (int) $this->discount > 0
             && (is_null($this->discount_expire_at) || $this->discount_expire_at->gt(now()));
+    }
+
+    /** New website-owned rule is authoritative for standalone discounts, even outside its window. */
+    public function activeScheduledDirectPrice(): ?float {
+        if (!\App\Services\Sales\ScheduledDirectDiscount::activeAt(
+            $this->site_discount_starts_at?->format('Y-m-d H:i:s'),
+            $this->site_discount_ends_at?->format('Y-m-d H:i:s'),
+            now()->format('Y-m-d H:i:s')
+        )) return null;
+        return \App\Services\Sales\ScheduledDirectDiscount::quote(
+            (int) $this->regular_price, (float) $this->regularPrice(),
+            (string) $this->site_discount_mode, (int) $this->site_discount_value,
+            fn ($raw) => $this->toRoundPrice($raw)
+        );
+    }
+
+    /** No campaign calls here: BulkDiscountService also uses this method. */
+    public function activeStandaloneDiscountPrice(): ?float {
+        if ($this->site_discount_mode !== null) return $this->activeScheduledDirectPrice();
+        $fixed = $this->activeDirectFixedPrice();
+        if ($fixed !== null) return $fixed;
+        if (!$this->legacyPercentDiscountActive()) return null;
+        return (float) $this->toRoundPrice($this->discount_price);
+    }
+
+    public static function effectiveDirectRawSql(): string {
+        return \App\Services\Sales\ScheduledDirectDiscount::effectiveRawSql(
+            (string) option('default_rounding_amount', 'no'),
+            (string) option('default_rounding_type', 'close')
+        );
+    }
+
+    public static function directPriceBindings($at = null): array {
+        $at = ($at ?? now())->format('Y-m-d H:i:s');
+        return [$at, $at, $at];
+    }
+
+    public function scopeActiveDirectDiscount($query) {
+        $candidate = \App\Services\Sales\ScheduledDirectDiscount::candidateRawSql(
+            (string) option('default_rounding_amount', 'no'),
+            (string) option('default_rounding_type', 'close')
+        );
+        $legacy = \App\Services\Sales\ScheduledDirectDiscount::legacyActiveSql();
+        return $query->whereRaw("($candidate IS NOT NULL OR $legacy)", self::directPriceBindings());
     }
 
     // Existing SalesControl/Bulk campaign still participates in pricing.
@@ -237,7 +287,7 @@ class Price extends Model {
     // this also protects that direct price from an ERP repricing or an overlay.
     private function effectiveSalePrice(): float {
         $regular = (float) $this->regularPrice();
-        $direct = $this->activeDirectFixedPrice();
+        $direct = $this->site_discount_mode !== null ? $this->activeScheduledDirectPrice() : $this->activeDirectFixedPrice();
         $campaign = app(\App\Services\Sales\SalesCampaignService::class)->campaignPrice($this);
         if ($campaign !== null) {
             return $direct === null ? (float) $campaign : min((float) $campaign, $direct);
@@ -263,7 +313,7 @@ class Price extends Model {
     }
 
     public function discount() {
-        $direct = $this->activeDirectFixedPrice();
+        $direct = $this->site_discount_mode !== null ? $this->activeScheduledDirectPrice() : $this->activeDirectFixedPrice();
         $campaign = app(\App\Services\Sales\SalesCampaignService::class)->campaignPrice($this);
         if ($direct !== null || $campaign !== null) {
             return \App\Services\Sales\DirectDiscountPricing::effectivePercent(

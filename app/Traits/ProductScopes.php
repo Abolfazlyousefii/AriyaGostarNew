@@ -4,6 +4,7 @@ namespace App\Traits;
 
 use App\Models\AttributeGroup;
 use App\Models\Category;
+use App\Models\Price;
 use App\Models\Specification;
 use App\Models\StaticFilter;
 use Carbon\Carbon;
@@ -66,9 +67,7 @@ trait ProductScopes
             $ariyaBulkGroup->where(function ($query) {
                 $query->where(function ($query2) {
                     $query2->where('price_type', 'multiple-price')->whereHas('prices', function ($q) {
-                        $q->where('stock', '>', 0)->where('discount', '>', 0)->where(function ($q2) {
-                            $q2->whereNull('discount_expire_at')->orWhere('discount_expire_at', '>', now());
-                        });
+                        $q->where('stock', '>', 0)->activeDirectDiscount();
                     });
                 });
         
@@ -93,9 +92,7 @@ trait ProductScopes
             $ariyaBulkGroup->where(function ($query) {
                 $query->where(function ($query2) {
                     $query2->where('price_type', 'multiple-price')->whereDoesntHave('prices', function ($q) {
-                        $q->where('stock', '>', 0)->where('discount', '>', 0)->where(function ($q2) {
-                            $q2->whereNull('discount_expire_at')->orWhere('discount_expire_at', '>', now());
-                        });
+                        $q->where('stock', '>', 0)->activeDirectDiscount();
                     });
                 });
         
@@ -618,7 +615,7 @@ trait ProductScopes
     public function scopeOrderByPrice($query, $type = '')
     {
         return $query
-            ->selectRaw(DB::raw('(select min(if((prices.discount_expire_at is null or date(prices.discount_expire_at) > "' . now()->format('Y-m-d H:i:s') . '"), prices.discount_price, prices.regular_price)) from prices where prices.product_id = products.id and prices.deleted_at is null and prices.stock > 0) as min_price'))
+            ->selectRaw('(select min(' . Price::effectiveDirectRawSql() . ') from prices where prices.product_id = products.id and prices.deleted_at is null and prices.stock > 0) as min_price', Price::directPriceBindings())
             ->orderBy('min_price', $type);
     }
 
